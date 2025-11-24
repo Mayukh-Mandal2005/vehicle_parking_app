@@ -1,21 +1,27 @@
 from flask import Flask
 from models.database import db
 from models.models import User, ParkingLot, ParkingSpot, Reservation
+from routes.auth_routes import auth_bp
+from flask_jwt_extended import JWTManager
 
 def create_app():
     app = Flask(__name__)
-    
-    #db configuration
+
+    # db configuration
     app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///vehicleparking.db'
     app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
     app.secret_key = 'vehicle123'
     
-    db.init_app(app)
+    app.config["JWT_SECRET_KEY"] = "jwtkey123"
+    jwt = JWTManager(app)
     
+    db.init_app(app)
+
     @app.route('/testing')
     def testing():
         return {"status": "ok"}, 200
-    
+
+    app.register_blueprint(auth_bp)
     return app
 
 app = create_app()
