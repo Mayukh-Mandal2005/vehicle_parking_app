@@ -3,9 +3,11 @@ from flask_jwt_extended import jwt_required, get_jwt
 from models.database import db
 from models.models import User, ParkingLot, ParkingSpot, Reservation
 from datetime import date
+from cache_utils import cache_get_json, cache_set_json, cache_delete
 
 # All admin routes will be prefixed with /api/admin
 admin_bp = Blueprint("admin", __name__, url_prefix="/api/admin")
+
 
 def check_admin():
     # Small helper function to check if the current token has admin role
@@ -17,6 +19,7 @@ def check_admin():
     if role != "admin":
         return False, (jsonify({"message": "Admins only!"}), 403)
     return True, None
+
 
 @admin_bp.route("/lots", methods=["POST"])
 @jwt_required()
@@ -51,6 +54,9 @@ def create_parking_lot():
                     )
     db.session.add(lot)
     db.session.commit()  # now lot id is generated
+    cache_delete("user:lots:list")  # Invalidate lot list cache as new lot added
+    cache_delete("admin:users:list")  # Invalidate admin user list cache as lot details changed
+    cache_delete("admin:lots:list")
 
     # 2) Auto-Create the ParkingSpot entries for this lot
     spots = []
@@ -62,7 +68,10 @@ def create_parking_lot():
         db.session.add(spot)
         spots.append({"spot_number": i, "status": "A"})
     db.session.commit()
-    
+    cache_delete("user:lots:list")  # Invalidate lot list cache as new lot added
+    cache_delete("admin:users:list")  # Invalidate admin user list cache as lot details changed
+    cache_delete("admin:lots:list")
+
     return jsonify({
         "message": "Parking lot created successfully",
         "lot": {
@@ -76,6 +85,7 @@ def create_parking_lot():
         "spots_created": spots,
     }), 201
 
+
 @admin_bp.route("/lots", methods=["GET"])
 @jwt_required()
 def list_parking_lots():
@@ -83,15 +93,24 @@ def list_parking_lots():
     is_admin, response = check_admin()
     if not is_admin:
         return response
-    
+
+    # 1) Try Cache first
+    CACHE_KEY = "admin:lots:list"
+    cached_data = cache_get_json(CACHE_KEY)
+    if cached_data:
+        print("DEBUG: /admin/lots POST -> CACHE HIT")
+        return jsonify(cached_data), 200
+    print("DEBUG: /admin/lots POST -> CACHE MISS")
+
+    # 2) If cache miss, proceed to create lot
     lots = ParkingLot.query.all()
     lot_list = []
-    
+
     for lot in lots:
         total_spots = lot.total_spots
         occupied_spots = ParkingSpot.query.filter_by(lot_id=lot.id, status="O").count()
         available_spots = total_spots - occupied_spots
-        
+
         lot_list.append({
             "id": lot.id,
             "location": lot.location,
@@ -102,8 +121,11 @@ def list_parking_lots():
             "occupied_spots": occupied_spots,
             "available_spots": available_spots
         })
-        
+
+    # 3) Store in cache for future requests
+    cache_set_json(CACHE_KEY, lot_list, expire_seconds=120)  # cache
     return jsonify(lot_list), 200
+
 
 # edit lots
 @admin_bp.route("/lots/<int:lot_id>", methods=["PUT"])
@@ -111,24 +133,24 @@ def list_parking_lots():
 def edit_parking_lot(lot_id):
     # edit parking lot details - admin only, can change location, address, pincode, price_per_hour
     # can increase or decrease total_spots safely(if decreasing, must ensure not to go below occupied spots)
-    
+
     is_admin, response = check_admin()
     if not is_admin:
         return response
-    
+
     lot = ParkingLot.query.get(lot_id)
     if not lot:
         return jsonify({"message": "Parking lot not found"}), 404
-    
-    data = request.get_json() or {}
-    
-    #Optional fields to update
+
+    data = request.get_json(silent=True) or {}
+
+    # Optional fields to update
     location = data.get("location")
     address = data.get("address")
     pincode = data.get("pincode")
     price_per_hour = data.get("price_per_hour")
     new_total_spots = data.get("total_spots")
-    
+
     if location:
         lot.location = location
     if address:
@@ -140,14 +162,14 @@ def edit_parking_lot(lot_id):
         if price_per_hour <= 0:
             return jsonify({"message": "Price per hour must be a positive value"}), 400
         lot.price_per_hour = price_per_hour
-    
+
     if new_total_spots is not None:
         new_total_spots = int(new_total_spots)
         if new_total_spots <= 0:
             return jsonify({"message": "Total spots must be a positive value"}), 400
-        
+
         old_total_spots = lot.total_spots
-        
+
         if new_total_spots > old_total_spots:
             # add extra spots
             for i in range(old_total_spots + 1, new_total_spots + 1):
@@ -156,30 +178,33 @@ def edit_parking_lot(lot_id):
                                    status = "A"
                 )
                 db.session.add(spot)
-                
+
         elif new_total_spots < old_total_spots:
             # remove spots safely
             occupied_spots = ParkingSpot.query.filter_by(lot_id=lot.id, status="O").count()
-            
+
             # can't go below occupied spots
             if new_total_spots < occupied_spots:
                 return jsonify({"message": f"Cannot reduce total spots below occupied spots ({occupied_spots})"}), 400
-            
+
             to_remove = old_total_spots - new_total_spots
-            
+
             # Remove the highest numbered available spots first
             available_spots = ParkingSpot.query.filter_by(lot_id=lot.id, status="A").order_by(ParkingSpot.spot_number.desc()).all()
-            
+
             if len(available_spots) < to_remove:
                 return jsonify({"message": "Not enough available spots to remove"}), 400
-            
+
             for spot in available_spots:
                 db.session.delete(spot)
-        
+
         lot.total_spots = new_total_spots
-        
+
     db.session.commit()
-    
+    cache_delete("user:lots:list") # Invalidate lot list cache as lot details changed
+    cache_delete("admin:users:list")  # Invalidate admin user list cache as lot details changed
+    cache_delete("admin:lots:list")
+
     return jsonify({"message": "Parking lot updated successfully",
                     "lot": {
                         "id" : lot.id,
@@ -191,6 +216,7 @@ def edit_parking_lot(lot_id):
                         },
                     }), 200
 
+
 @admin_bp.route("/lots/<int:lot_id>", methods=["DELETE"])
 @jwt_required()
 def delete_parking_lot(lot_id):
@@ -198,21 +224,24 @@ def delete_parking_lot(lot_id):
     is_admin, response = check_admin()
     if not is_admin:
         return response
-    
+
     lot = ParkingLot.query.get(lot_id)
     if not lot:
         return jsonify({"message": "Parking lot not found"}), 404
-    
-    #Check for occupied spots
+
+    # Check for occupied spots
     occupied_spots = ParkingSpot.query.filter_by(lot_id=lot.id, status="O").count()
     if occupied_spots != 0:
         return jsonify({"message": "Cannot delete parking lot with occupied spots"}), 400
-    
-    #Delete all spots first
+
+    # Delete all spots first
     ParkingSpot.query.filter_by(lot_id=lot.id).delete()
     db.session.delete(lot)
     db.session.commit()
-    
+    cache_delete("user:lots:list")
+    cache_delete("admin:users:list")  # Invalidate admin user list cache as lot details changed
+    cache_delete("admin:lots:list")
+
     return jsonify({"message": "Parking lot deleted successfully"}), 200
 
 
@@ -323,7 +352,16 @@ def view_users():
     is_admin, response = check_admin()
     if not is_admin:
         return response
-
+    
+    CACHE_KEY = "admin:users:list"
+    # 1) Try Cache first
+    cached = cache_get_json(CACHE_KEY)
+    if cached is not None:
+        print("DEBUG: /admin/users -> CACHE HIT")
+        return jsonify(cached), 200
+    print("DEBUG: /admin/users -> CACHE MISS")
+    
+    # 2) If cache miss, fetch from DB
     users = User.query.filter(User.role != "admin").all()
     result = []
 
@@ -408,6 +446,9 @@ def view_users():
             "current_active_reservation": active_reservation_info,
             "last_completed_reservation": last_completed_info
         })
+        
+    # 3) Store in cache for future requests
+    cache_set_json(CACHE_KEY, result, expire_seconds=120)  # cache for 2 minutes
     return jsonify(result), 200
 
 

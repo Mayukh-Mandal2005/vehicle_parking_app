@@ -4,6 +4,7 @@ from flask_jwt_extended import jwt_required, get_jwt_identity, get_jwt
 from datetime import datetime, timezone
 from models.database import db
 from models.models import User, Reservation, ParkingSpot, ParkingLot
+from cache_utils import cache_get_json, cache_set_json, cache_delete
 
 user_bp = Blueprint("user_routes", __name__, url_prefix="/api/user")
 
@@ -24,18 +25,28 @@ def check_user():
 @jwt_required()
 def view_parking_lots():
     # User only route to view all parking lots with total and available spots
-    
+
     is_user, user_id, response = check_user()
     if not is_user:
         return response  # this will be {"message": "Users only"}, 403
+
+    CACHE_KEY = "user:lots:list"
+
+    # 1) Trying Cache first
+    cached = cache_get_json(CACHE_KEY)
+    if cached is not None:
+        print("DEBUG: /api/user/lots -> CACHE HIT")
+        return jsonify(cached), 200
+    print("DEBUG: /api/user/lots -> CACHE MISS")
     
+    # 2) If cache miss, fetch from DB
     lots = ParkingLot.query.all()
     result = []
-    
+
     for lot in lots:
         total_spots = lot.total_spots
         available_spots = ParkingSpot.query.filter_by(lot_id=lot.id, status='A').count()
-        
+
         lot_info = {
             "id": lot.id,
             "location": lot.location,
@@ -46,8 +57,12 @@ def view_parking_lots():
             "available_spots": available_spots
         }
         result.append(lot_info)
-        
+
+    # 3) Store in cache for future requests
+    cache_set_json(CACHE_KEY, result, expire_seconds=120)  # cache for 2 minutes
+
     return jsonify(result), 200
+
 
 # 2) Route to reserve first available spot in a lot
 @user_bp.route("/lots/<int:lot_id>/reserve", methods=["POST"])
@@ -62,23 +77,23 @@ def reserve_parking_spot(lot_id):
     4) Create Reservation entry(start_time = now, end_time = null)
     5) Set spot status to 'R'
     '''
-    
+
     is_user, user_id, response = check_user()
     if not is_user: 
         return response
-    
+
     lot = ParkingLot.query.get(lot_id)
     if not lot:
         return jsonify({"message": "Parking lot not found"}), 404
-    
+
     # Find first available spot(smallest number)
     free_spot = ParkingSpot.query.filter_by(lot_id=lot_id, status='A').order_by(ParkingSpot.spot_number).first()
     if not free_spot:
         return jsonify({"message": "No available parking spots in this lot"}), 400
-    
-    data = request.get_json() or {}
+
+    data = request.get_json(silent=True) or {}
     vehicle_type = data.get("vehicle_type", "4-wheeler")  # default to 4-wheeler if not provided
-    
+
     # Create reservation
     reservation = Reservation(user_id=user_id,
                               spot_id=free_spot.id,
@@ -87,10 +102,14 @@ def reserve_parking_spot(lot_id):
                               end_time=None,
                               total_price = None)
     db.session.add(reservation)
-    
+
     free_spot.status = "R"  # Mark spot as reserved
     db.session.commit()
-    
+    cache_delete("user:lots:list")  # Invalidate lot list cache as availability changed
+    cache_delete("admin:users:list")  # Invalidate admin user list cache as reservations changed
+    cache_delete(f"user:{user_id}:reservations:history")  # Invalidate user's reservation history cache
+    cache_delete("admin:lots:list")
+
     return jsonify({ "message": "Parking spot reserved successfully",
                      "reservation": {
                          "id": reservation.id,
@@ -128,8 +147,7 @@ def occupy_reserved_spot(reservation_id):
     #     "reservation.user_id =",
     #     reservation.user_id,
     # )
-    
-    
+
     if not reservation:
         return jsonify({"message": "Reservation not found"}), 404
 
@@ -150,6 +168,10 @@ def occupy_reserved_spot(reservation_id):
     spot.status = 'O'
 
     db.session.commit()
+    cache_delete("user:lots:list")  # Invalidate lot list cache as availability changed
+    cache_delete("admin:users:list")  # Invalidate admin user list cache as reservations changed
+    cache_delete(f"user:{user_id}:reservations:history")  # Invalidate user's reservation history cache
+    cache_delete("admin:lots:list")
 
     return jsonify({"message": "Parking spot occupied successfully",
                     "reservation": { "id": reservation.id,
@@ -178,51 +200,55 @@ def release_parking_spot(reservation_id):
     4) Calculate total price based on duration and lot price_per_hour
     5) Set spot status to 'A'
     '''
-    
+
     is_user, user_id, response = check_user()
     if not is_user:
         return response
-    
+
     # 1) Fetch reservation
     reservation = Reservation.query.get(reservation_id)
     if not reservation:
         return jsonify({"message": "Reservation not found"}), 404
-    
+
     # 2) Check if user is owner of reservation
     if reservation.user_id != user_id:
         return jsonify({"message": "Unauthorized to release this reservation"}), 403
-    
+
     # 3) Check if reservation is already completed
     if reservation.end_time is not None:
         return jsonify({"message": "Reservation already completed"}), 400
-    
+
     # 4) Ensure the parking started
     if reservation.start_time is None:
         return jsonify({"message": "Parking has not been started for this reservation"}), 400
-    
+
     # 5) Get spot and lot details
     spot = reservation.parking_spot
     if spot.status != 'O':
         return jsonify({"message": "Parking spot is not occupied"}), 400
-    
+
     lot = spot.parking_lot
     if not lot:
         return jsonify({"message": "Parking lot not found for this spot"}), 404
-    
+
     # 6) Set end time and calculate total price
     reservation.end_time = datetime.now()
-    
+
     actual_hours = (reservation.end_time - reservation.start_time).total_seconds() / 3600
-    
+
     billed_hours = max(1, math.ceil(actual_hours))
     total_price = billed_hours * lot.price_per_hour
     reservation.total_price = float(total_price)
-    
+
     # 7) Free the spot
     spot.status = 'A'
-    
+
     db.session.commit()
-    
+    cache_delete("user:lots:list") # Invalidate lot list cache as availability changed
+    cache_delete("admin:users:list")  # Invalidate admin user list cache as reservations changed
+    cache_delete(f"user:{user_id}:reservations:history")  # Invalidate user's reservation history cache
+    cache_delete("admin:lots:list")
+
     return jsonify({"message": "Parking spot released successfully",
                     "reservation": { "id": reservation.id,
                                      "lot_id": lot.id,
@@ -237,6 +263,7 @@ def release_parking_spot(reservation_id):
                                      "total_price": reservation.total_price,
                                      "status": "released"
                     }}), 200
+
 
 # 5) Route to view user's reservations(active reservations)
 @user_bp.route("/reservations/active", methods=["GET"])
@@ -298,6 +325,16 @@ def get_reservation_history():
     if not is_user:
         return response
     
+    CACHE_KEY = f"user:{user_id}:reservations:history"
+    
+    #1) Try Cache first
+    cached = cache_get_json(CACHE_KEY)
+    if cached is not None:
+        print("DEBUG: /user/reservations/history -> CACHE HIT")
+        return jsonify(cached), 200
+    print("DEBUG: /user/reservations/history -> CACHE MISS")
+    
+    #2) If cache miss, fetch from DB
     reservations = (
                     Reservation.query
                     .filter_by(user_id=user_id)
@@ -330,7 +367,9 @@ def get_reservation_history():
             "status": "completed"
         }
         result.append(res_info)
-        
+    
+    #3) Store in cache for future requests
+    cache_set_json(CACHE_KEY, result, expire_seconds=120)  # cache for 2 minutes
     return jsonify(result), 200    
 
 
