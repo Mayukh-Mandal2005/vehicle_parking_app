@@ -2,6 +2,7 @@ from flask import Blueprint, jsonify, request
 from flask_jwt_extended import jwt_required, get_jwt
 from models.database import db
 from models.models import User, ParkingLot, ParkingSpot, Reservation
+from datetime import date
 
 # All admin routes will be prefixed with /api/admin
 admin_bp = Blueprint("admin", __name__, url_prefix="/api/admin")
@@ -408,3 +409,179 @@ def view_users():
             "last_completed_reservation": last_completed_info
         })
     return jsonify(result), 200
+
+
+# Admin analytics route
+@admin_bp.route("/analytics/parking", methods=["GET"])
+@jwt_required()
+def parking_analytics():
+    '''
+    Admin analytics: parking status per lot.
+
+    For each lot, return:
+        - total_spots
+        - available_spots
+        - reserved_spots
+        - occupied_spots
+        - utilization_percent  (reserved + occupied out of total)
+        - total_reservations   (all-time)
+        - today_reservations   (started today)
+    '''
+
+    is_admin, response = check_admin()
+    if not is_admin:
+        return response
+    
+    lots = ParkingLot.query.all()
+    today = date.today()
+    result = []
+    
+    for lot in lots:
+        # all spots of this lot
+        spots = ParkingSpot.query.filter_by(lot_id=lot.id).all()
+        total_spots = lot.total_spots
+        avaiable_spots = 0
+        reserved_spots = 0
+        occupied_spots = 0
+        
+        for s in spots:
+            if s.status == "A":
+                avaiable_spots += 1
+            elif s.status == "R":
+                reserved_spots += 1
+            elif s.status == "O":
+                occupied_spots += 1
+                
+        # all reservations of this lot
+        lot_reservations = (
+                            Reservation.query
+                            .join(ParkingSpot, Reservation.spot_id == ParkingSpot.id)
+                            .filter(ParkingSpot.lot_id == lot.id)
+                            .all()
+                            )
+        total_reservations = len(lot_reservations)
+        
+        # reservations started today
+        lot_today_reservations = 0
+        for r in lot_reservations:
+            if r.start_time is not None and r.start_time.date() == today:
+                lot_today_reservations += 1
+        
+        utilization_percent = 0.0
+        if total_spots > 0:
+            utilization_percent = round(((reserved_spots + occupied_spots) / total_spots) * 100, 2)
+            
+        result.append({
+            "lot": {
+                "id": lot.id,
+                "location": lot.location,
+            },
+            "total_spots": total_spots,
+            "available_spots": avaiable_spots,
+            "reserved_spots": reserved_spots,
+            "occupied_spots": occupied_spots,
+            "utilization_percent": utilization_percent,
+            "total_reservations": total_reservations,
+            "today_reservations": lot_today_reservations
+        })
+    return jsonify(result), 200
+
+
+# Admin revenue analytics route
+@admin_bp.route("/analytics/revenue", methods=["GET"])
+@jwt_required()
+def revenue_analytics():
+    '''
+    Admin analytics: revenue per lot + overall.
+
+    For each lot, return:
+        - total_revenue          (all completed reservations)
+        - revenue_today          (completed today)
+        - total_hours_parked
+        - average_ticket_value   (avg revenue per completed reservation)
+
+    also return an 'overall' summary across all lots
+    '''
+    
+    is_admin, response = check_admin()
+    if not is_admin:
+        return response
+    
+    lots = ParkingLot.query.all()
+    today = date.today()
+    
+    per_lot_results = []
+    
+    for lot in lots:
+        # all completed reservations of this lot(end_time is not None)
+        completed_reservations = (
+                            Reservation.query
+                            .join(ParkingSpot, Reservation.spot_id == ParkingSpot.id)
+                            .filter(ParkingSpot.lot_id == lot.id, Reservation.end_time.isnot(None))
+                            .all()
+                            )
+        
+        total_revenue = 0.0
+        revenue_today = 0.0
+        total_hours = 0.0
+        
+        
+        for r in completed_reservations:
+            if r.total_price is not None:
+                total_revenue += r.total_price
+            
+            if r.start_time is not None and r.end_time is not None:
+                seconds = (r.end_time - r.start_time).total_seconds()
+                total_hours += seconds / 3600
+            
+            if r.end_time is not None and r.end_time.date() == today:
+                if r.total_price is not None:
+                    revenue_today += r.total_price
+                    
+        if len(completed_reservations) > 0:
+            avg_ticket_price = round(total_revenue / len(completed_reservations), 2)
+        else:
+            avg_ticket_price = 0.0
+            
+        per_lot_results.append({
+            "lot": {
+                "id": lot.id,
+                "location": lot.location,
+            },
+            "total_revenue": round(total_revenue, 2),
+            "revenue_today": round(revenue_today, 2),
+            "total_hours_parked": round(total_hours, 2),
+            "average_ticket_value": avg_ticket_price,
+            "completed_reservations": len(completed_reservations)
+        })
+        
+        
+        # overall summary
+        overall_total_revenue = 0.0
+        overall_revenue_today = 0.0
+        overall_hours = 0.0
+        overall_tickets = 0
+        
+        for lot_summary in per_lot_results:
+            overall_total_revenue += lot_summary["total_revenue"]
+            overall_revenue_today += lot_summary["revenue_today"]
+            overall_hours += lot_summary["total_hours_parked"]
+            overall_tickets += lot_summary["completed_reservations"]
+            
+        if overall_tickets > 0:
+            overall_avg_ticket = round(overall_total_revenue / overall_tickets, 2)
+        else:
+            overall_avg_ticket = 0.0
+            
+        overall = {
+            "total_revenue": round(overall_total_revenue, 2),
+            "revenue_today": round(overall_revenue_today, 2),
+            "total_hours_parked": round(overall_hours, 2),
+            "average_ticket_value": overall_avg_ticket,
+            "total_completed_reservations": overall_tickets
+        }
+        
+        return jsonify({
+            "per_lot": per_lot_results,
+            "overall": overall
+        }), 200

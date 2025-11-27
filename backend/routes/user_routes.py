@@ -237,7 +237,7 @@ def release_parking_spot(reservation_id):
                                      "total_price": reservation.total_price,
                                      "status": "released"
                     }}), 200
-    
+
 # 5) Route to view user's reservations(active reservations)
 @user_bp.route("/reservations/active", methods=["GET"])
 @jwt_required()
@@ -333,3 +333,83 @@ def get_reservation_history():
         
     return jsonify(result), 200    
 
+
+# 7) User Analytics
+@user_bp.route("/analytics/summary", methods=["GET"])
+@jwt_required()
+def user_analytics_summary():
+    '''
+    User Parking Analytics Summary
+    Returns:
+        - total_reservations
+        - completed_reservations
+        - active_reservations
+        - total_amount_spent
+        - total_hours_parked
+        - favourite_lot  (lot with most reservations)
+    '''
+    is_user, user_id, response = check_user()
+    if not is_user:
+        return response
+    
+    reservations = Reservation.query.filter_by(user_id=user_id).order_by(Reservation.start_time.desc()).all()
+    
+    total_reservations = len(reservations)
+    
+    completed = []
+    active = []
+    for r in reservations:
+        if r.end_time is not None:
+            completed.append(r)
+        else:
+            active.append(r)
+    
+    completed_reservations = len(completed)
+    active_reservations = len(active)
+    
+    total_amount_spent = 0.0
+    total_hours_parked = 0.0
+    
+    # lot frequency map for favourite lot
+    lot_freq = {}
+    
+    for r in completed:
+        if r.total_price is not None:
+            total_amount_spent += r.total_price
+        
+        if r.start_time is not None and r.end_time is not None:
+            seconds = (r.end_time - r.start_time).total_seconds()
+            total_hours_parked += seconds / 3600.0
+        
+        spot = r.parking_spot
+        lot = spot.parking_lot
+        lot_id = lot.id
+        
+        if lot_id in lot_freq:
+            lot_freq[lot_id]['count'] += 1
+        else:
+            lot_freq[lot_id] = {'count': 1, 'location': lot.location}
+
+    total_amount_spent = round(total_amount_spent, 2)
+    total_hours_parked = round(total_hours_parked, 2)
+    
+    #determine favourite lot
+    favourite_lot = None
+    max_count = 0
+    for lot_id, info in lot_freq.items():
+        if info["count"] > max_count:
+            max_count = info['count']
+            favourite_lot = {
+                "lot_id": lot_id,
+                "location": info['location'],
+                "reservations": info['count']
+            }
+    
+    return jsonify({
+        "total_reservations": total_reservations,
+        "completed_reservations": completed_reservations,
+        "active_reservations": active_reservations,
+        "total_amount_spent": total_amount_spent,
+        "total_hours_parked": total_hours_parked,
+        "favourite_lot": favourite_lot
+    }), 200
