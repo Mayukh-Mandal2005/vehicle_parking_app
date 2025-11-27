@@ -3,6 +3,8 @@ from models.database import db
 from models.models import User, ParkingLot, ParkingSpot, Reservation
 from routes.auth_routes import auth_bp
 from flask_jwt_extended import JWTManager
+from routes.admin_routes import admin_bp
+from routes.user_routes import user_bp
 
 def create_app():
     app = Flask(__name__)
@@ -22,6 +24,8 @@ def create_app():
         return {"status": "ok"}, 200
 
     app.register_blueprint(auth_bp)
+    app.register_blueprint(admin_bp)
+    app.register_blueprint(user_bp)
     return app
 
 app = create_app()

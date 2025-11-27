@@ -1,0 +1,21 @@
+{
+    "username" : "admin",
+    "password" : "admin@123"
+}
+
+{
+    "username" : "user1",
+    "password" : "user123"
+}
+
+{
+  "vehicle_type": "car"
+}
+
+{
+  "location": "Test Lot",
+  "address": "Somewhere",
+  "pincode": "600000",
+  "price_per_hour": 25,
+  "total_spots": 15
+}

@@ -28,7 +28,7 @@ class ParkingSpot(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     lot_id = db.Column(db.Integer, db.ForeignKey('parking_lots.id'), nullable=False)
     spot_number = db.Column(db.Integer, nullable=False)
-    status = db.Column(db.String(1), default="A", nullable=False)   # A - Available, O - Occupied
+    status = db.Column(db.String(1), default="A", nullable=False)   # A - Available, O - Occupied, R - Reserved
     
     parking_lot = db.relationship('ParkingLot', backref=db.backref('spots', lazy=True))     # one to many relationship
 
@@ -40,7 +40,9 @@ class Reservation(db.Model):
     user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
     spot_id = db.Column(db.Integer, db.ForeignKey('parking_spots.id'), nullable=False)
     vehicle_type = db.Column(db.String(50), nullable=False)
-    start_time = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    
+    # Parking duration details
+    start_time = db.Column(db.DateTime, nullable=True)
     end_time = db.Column(db.DateTime, nullable=True)
     total_price = db.Column(db.Float, nullable=True)   # calculated based on duration and price_per_hour
     

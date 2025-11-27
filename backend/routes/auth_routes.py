@@ -5,6 +5,7 @@ from models.models import User
 
 auth_bp = Blueprint('auth', __name__, url_prefix='/api/auth')
 
+
 @auth_bp.route('/register', methods=['POST'])
 def register():
     data = request.get_json() or {}
@@ -24,6 +25,7 @@ def register():
     db.session.commit()
 
     return jsonify({"message": "User registered successfully"}), 201
+
 
 @auth_bp.route('/login', methods=['POST'])
 def login():
@@ -53,11 +55,12 @@ def login():
         ),
         200,
     )
-    
-    
-@auth_bp.route('/me', methods=['GET'])
+
+
+@auth_bp.route('/whoami', methods=['GET'])
 @jwt_required()
-def me():
+# Return identity of the currently authenticated user using the JWT token
+def whoami():
     user_id = get_jwt_identity()        #identity we set while creating
     user = User.query.get(user_id)
     if not user:
@@ -74,8 +77,8 @@ def me():
         ),
         200,
     )
-    
-    
+
+
 @auth_bp.route("/admin-check", methods=["GET"])
 @jwt_required()
 def admin_check():
