@@ -1,5 +1,5 @@
 from flask import Blueprint, jsonify, request
-from flask_jwt_extended import jwt_required, get_jwt
+from flask_jwt_extended import jwt_required, get_jwt, get_jwt_identity
 from models.database import db
 from models.models import User, ParkingLot, ParkingSpot, Reservation
 from datetime import date
@@ -626,3 +626,150 @@ def revenue_analytics():
             "per_lot": per_lot_results,
             "overall": overall
         }), 200
+
+
+# Search parking lots by location or pincode
+@admin_bp.route("/search/lots", methods=["GET"])
+@jwt_required()
+def search_parking_lots():
+    is_admin, response = check_admin()
+    if not is_admin:    
+        return response
+    
+    location = request.args.get("location", type=str)
+    pincode = request.args.get("pincode", type=str)
+    
+    query = ParkingLot.query
+    
+    if location:
+        pattern = f"%{location.strip()}%"
+        query = query.filter(ParkingLot.location.ilike(pattern))
+        
+    if pincode:
+        pattern = f"%{pincode.strip()}%"
+        query = query.filter(ParkingLot.pincode.ilike(pattern))
+        
+    lots = query.order_by(ParkingLot.location.asc()).all()
+    
+    results = []
+    for lot in lots:
+        total_spots = lot.total_spots
+        occupied_spots = ParkingSpot.query.filter_by(lot_id=lot.id, status="O").count()
+        available_spots = total_spots - occupied_spots
+        
+        results.append({
+            "id": lot.id,
+            "location": lot.location,
+            "address": lot.address,
+            "pincode": lot.pincode,
+            "price_per_hour": lot.price_per_hour,
+            "total_spots": total_spots,
+            "occupied_spots": occupied_spots,
+            "available_spots": available_spots
+        })
+    
+    return jsonify({
+        "total": len(results),
+        "results": results
+        }), 200
+
+
+# Search parking spots by status/lot
+@admin_bp.route("search/spots", methods=["GET"])
+@jwt_required()
+def search_parking_spots():
+    is_admin, response = check_admin()
+    if not is_admin:    
+        return response
+
+    status = request.args.get("status", type=str)
+    lot_id = request.args.get("lot_id", type=int)
+
+    query = ParkingSpot.query
+
+    # Map human-friendly status to DB status codes
+    status_code = None
+    if status:
+        s = status.strip().lower()
+        if s.startswith("a"):
+            status_code = "A"
+        elif s.startswith("r"):
+            status_code = "R"
+        elif s.startswith("o"):
+            status_code = "O"
+        else:
+            return jsonify({"message": "Invalid status value. Use 'available', 'reserved', or 'occupied'."}), 400
+
+        query = query.filter(ParkingSpot.status == status_code)
+
+    if lot_id is not None:
+        query = query.filter(ParkingSpot.lot_id == lot_id)
+
+    spots = query.order_by(ParkingSpot.lot_id, ParkingSpot.spot_number).all()
+
+    results = []
+    for spot in spots:
+        lot = spot.parking_lot
+
+        human_status = {
+            "A": "available",
+            "R": "reserved",
+            "O": "occupied",
+        }.get(spot.status, spot.status)
+
+        results.append(
+            {
+                "id": spot.id,
+                "spot_number": spot.spot_number,
+                "status": human_status,
+                "lot": {
+                    "id": lot.id,
+                    "location": lot.location,
+                },
+            }
+        )
+
+    return jsonify({
+                "total": len(results),
+                "results": results,
+                }), 200
+
+
+
+# Search users by username or email
+@admin_bp.route("/search/users", methods=["GET"])
+@jwt_required()
+def search_users():
+    is_admin, response = check_admin()
+    if not is_admin:
+        return response
+
+    username = request.args.get("username", type=str)
+    email = request.args.get("email", type=str)
+
+    query = User.query.filter(User.role == "user")
+
+    if username:
+        pattern = f"%{username.strip()}%"
+        query = query.filter(User.username.ilike(pattern))
+
+    if email:
+        pattern = f"%{email.strip()}%"
+        query = query.filter(User.email.ilike(pattern))
+
+    users = query.order_by(User.username.asc()).all()
+
+    results = []
+    for u in users:
+        results.append(
+            {
+                "id": u.id,
+                "username": u.username,
+                "email": u.email,
+            }
+        )
+
+    return jsonify({
+                "total": len(results),
+                "results": results,
+            }),200
