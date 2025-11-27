@@ -1,7 +1,7 @@
 from flask import Blueprint, jsonify, request
 from flask_jwt_extended import jwt_required, get_jwt
 from models.database import db
-from models.models import ParkingLot, ParkingSpot
+from models.models import User, ParkingLot, ParkingSpot, Reservation
 
 # All admin routes will be prefixed with /api/admin
 admin_bp = Blueprint("admin", __name__, url_prefix="/api/admin")
@@ -104,7 +104,7 @@ def list_parking_lots():
         
     return jsonify(lot_list), 200
 
-#edit lots
+# edit lots
 @admin_bp.route("/lots/<int:lot_id>", methods=["PUT"])
 @jwt_required()
 def edit_parking_lot(lot_id):
@@ -189,7 +189,7 @@ def edit_parking_lot(lot_id):
                         "total_spots": lot.total_spots
                         },
                     }), 200
-    
+
 @admin_bp.route("/lots/<int:lot_id>", methods=["DELETE"])
 @jwt_required()
 def delete_parking_lot(lot_id):
@@ -243,5 +243,168 @@ def list_parking_spots(lot_id):
                         },
                     "spots": spot_list
                     }), 200
+
+
+# Route to view all reservations
+@admin_bp.route("/reservations", methods=["GET"])
+@jwt_required()
+def view_reservations():
+    '''
+    Admin only route to view all reservations(past + current)
+    Includes user, lot, spot and reservation details
+    '''
+
+    is_admin, response = check_admin()
+    if not is_admin:
+        return response
+
+    reservations = (
+                Reservation.query
+                .order_by(Reservation.start_time.desc())
+                .all()
+    )
+
+    result = []
+    for r in reservations:
+        user = r.user
+        spot = r.parking_spot
+        lot = spot.parking_lot if spot else None
+
+        # duration(actual) if both times present
+        if r.start_time and r.end_time:
+            seconds = (r.end_time - r.start_time).total_seconds()
+            duration_hours = round(seconds / 3600, 2)
+            duration_minutes = round(seconds / 60, 2)
+
+            result.append(
+                {
+                    "reservation_id": r.id,
+                    "user": {
+                        "id": user.id,
+                        "username": user.username,
+                        "email": user.email,
+                    },
+                    "lot": {
+                        "id": lot.id,
+                        "location": lot.location,
+                    },
+                    "spot": {"id": spot.id, "spot_number": spot.spot_number},
+                    "vehicle_type": r.vehicle_type,
+                    "start_time": r.start_time.isoformat() if r.start_time else None,
+                    "end_time": r.end_time.isoformat() if r.end_time else None,
+                    "duration": {
+                        "hours": duration_hours,
+                        "minutes": duration_minutes,
+                        "seconds": int(seconds),
+                    },
+                    "total_price": r.total_price,
+                }
+            )
+    return jsonify(result), 200
+
+
+# Route to view user details
+@admin_bp.route("/users", methods=["GET"])
+@jwt_required()
+def view_users():
+    '''
+    Admin only route to view all users details
     
-    
+    For each user, following details will be shown - 
+        - basic info(id, username, email, created_at)
+        - total reservations
+        - completed reservations
+        - total amount spent
+        - active reservations(if any active, show reservation details)
+        - last completed reservation details(if any completed, show reservation details)
+    '''
+
+    is_admin, response = check_admin()
+    if not is_admin:
+        return response
+
+    users = User.query.filter(User.role != "admin").all()
+    result = []
+
+    for u in users:
+        # all reservations of this user
+        reservations = (
+            Reservation.query
+            .filter_by(user_id=u.id)
+            .order_by(Reservation.start_time.desc())
+            .all()
+        )
+
+        total_reservations = len(reservations)
+
+        completed_reservations = [r for r in reservations if r.end_time is not None]
+        total_completed = len(completed_reservations)
+        total_amount_spent = 0.0
+        for r in completed_reservations:
+            if r.total_price is not None:
+                total_amount_spent += r.total_price
+        total_amount_spent = round(total_amount_spent, 2)
+        
+        # check for active reservation(end_time is None)
+        active_reservation = None
+        for r in reservations:
+            if r.end_time is None:
+                active_reservation = r
+                break
+        active_reservation_info = None
+        if active_reservation is not None:
+            spot = active_reservation.parking_spot
+            lot = spot.parking_lot
+            state = "reserved" if active_reservation.start_time is None else "occupied"
+            
+            active_reservation_info = {
+                "reservation_id": active_reservation.id,
+                "state": state,
+                "lot": {
+                    "id": lot.id,
+                    "location": lot.location,
+                },
+                "spot": {
+                    "id": spot.id,
+                    "spot_number": spot.spot_number
+                },
+                "vehicle_type": active_reservation.vehicle_type,
+                "start_time": active_reservation.start_time.isoformat() if active_reservation.start_time else None
+            }
+        
+        # last completed reservation details
+        last_completed_info = None
+        if completed_reservations:
+            last_completed = completed_reservations[0]  # already sorted desc by start_time
+            spot = last_completed.parking_spot
+            lot = spot.parking_lot
+            
+            last_completed_info = {
+                "reservation_id": last_completed.id,
+                "lot": {
+                    "id": lot.id,
+                    "location": lot.location,
+                },
+                "spot": {
+                    "id": spot.id,
+                    "spot_number": spot.spot_number
+                },
+                "vehicle_type": last_completed.vehicle_type,
+                "start_time": last_completed.start_time.isoformat() if last_completed.start_time else None,
+                "end_time": last_completed.end_time.isoformat() if last_completed.end_time else None,
+                "total_price": last_completed.total_price
+            }
+            
+        result.append({
+            "user": {
+                "id": u.id,
+                "username": u.username,
+                "email": u.email
+            },
+            "total_reservations": total_reservations,
+            "completed_reservations": total_completed,
+            "total_amount_spent": total_amount_spent,
+            "current_active_reservation": active_reservation_info,
+            "last_completed_reservation": last_completed_info
+        })
+    return jsonify(result), 200
