@@ -19,3 +19,6 @@
   "price_per_hour": 25,
   "total_spots": 15
 }
+
+sudo service redis-server start
+redis-cli ping

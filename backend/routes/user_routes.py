@@ -311,6 +311,8 @@ def get_active_reservations():
         
     return jsonify(result), 200
 
+
+
 # 6) Route to view user's reservation history (completed reservations)
 @user_bp.route("/reservations/history", methods=["GET"])
 @jwt_required()
@@ -338,7 +340,7 @@ def get_reservation_history():
     reservations = (
                     Reservation.query
                     .filter_by(user_id=user_id)
-                    .filter(Reservation.end_time.isnot(None))
+                    .filter(Reservation.end_time.isnot(None))   # xompleted or cancelled
                     .order_by(Reservation.start_time.desc())
                     .all()
                     )
@@ -352,6 +354,13 @@ def get_reservation_history():
         if r.start_time and r.end_time:
             duration_hours = round((r.end_time - r.start_time).total_seconds() / 3600, 2)
             
+        # derive status whether completed or cancelled
+        
+        if r.start_time is None and r.end_time is not None:
+            status = "cancelled"
+        else:
+            status = "completed"
+            
         res_info = {
             "reservation_id": r.id,
             "lot_id": lot.id,
@@ -364,7 +373,7 @@ def get_reservation_history():
             "duration_hours": duration_hours,
             "price_per_hour": lot.price_per_hour,
             "total_price": r.total_price,
-            "status": "completed"
+            "status": status
         }
         result.append(res_info)
     
@@ -452,3 +461,63 @@ def user_analytics_summary():
         "total_hours_parked": total_hours_parked,
         "favourite_lot": favourite_lot
     }), 200
+    
+    
+# 8) Route to cancel a reservation
+@user_bp.route("/reservations/<int:reservation_id>/cancel", methods=["POST"])
+@jwt_required()
+def cancel_reservation(reservation_id):
+    '''
+    Cancel a reserved parking spot
+    Rules -
+        1) Only the user who made the reservation can cancel it
+        2) Only allowed if -
+            - Reservation exists(end time is null)
+            - Reservation start_time is null
+            - spot status is 'R
+        3) Set spot status to 'A'
+    '''
+    
+    is_user, user_id, response = check_user()
+    if not is_user:
+        return response
+    
+    reservation = Reservation.query.get(reservation_id)
+    if not reservation:
+        return jsonify({"message": "Reservation not found"}), 404
+    
+    # Check if user is owner of reservation
+    if reservation.user_id != user_id:
+        return jsonify({"message": "Unauthorized to cancel this reservation"}), 403
+    
+    if reservation.end_time is not None:
+        return jsonify({"message": "Reservation already completed or cancelled"}), 400
+    
+    if reservation.start_time is not None:
+        return jsonify({"message": "Cannot cancel an active reservation. Please release the spot instead"}), 400
+    
+    # spot must be in reserved state
+    spot = reservation.parking_spot
+    if spot.status != 'R':
+        return jsonify({"message": "Parking spot is not in reserved state."}), 400
+    
+    # Mark as cancelled
+    reservation.end_time = datetime.now()
+    reservation.total_price = 0.0  # No charge for cancellation
+    spot.status = 'A'
+    
+    db.session.commit()
+    cache_delete("user:lots:list") # Invalidate lot list cache as availability changed
+    cache_delete("admin:users:list")  # Invalidate admin user list cache as reservations changed
+    cache_delete(f"user:{user_id}:reservations:history")  # Invalidate user's reservation history cache
+    cache_delete("admin:lots:list")
+    
+    return jsonify({"message": "Reservation cancelled successfully",
+                    "reservation": { "id": reservation.id,
+                                     "lot_id": spot.lot_id,
+                                     "spot_id": spot.id,
+                                     "spot_number": spot.spot_number,
+                                     "vehicle_type": reservation.vehicle_type,
+                                     "price" : 0.0,
+                                     "status": "cancelled"
+                    }}), 200
