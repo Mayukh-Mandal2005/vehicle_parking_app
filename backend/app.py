@@ -1,8 +1,8 @@
 from flask import Flask
+from flask_jwt_extended import JWTManager
 from models.database import db
 from models.models import User, ParkingLot, ParkingSpot, Reservation
 from routes.auth_routes import auth_bp
-from flask_jwt_extended import JWTManager
 from routes.admin_routes import admin_bp
 from routes.user_routes import user_bp
 

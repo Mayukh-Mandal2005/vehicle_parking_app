@@ -20,5 +20,8 @@
   "total_spots": 15
 }
 
-sudo service redis-server start
+sudo service redis-server start(WSL Terminal 1)
 redis-cli ping
+
+Celery Worker - python3 -m celery -A celery_app.celery worker --loglevel=info(WSL terminal 2)
+Celery Beat - python3 -m celery -A celery_app.celery beat --loglevel=info(WSL terminal 3)

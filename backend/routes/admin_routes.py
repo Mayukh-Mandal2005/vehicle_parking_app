@@ -4,6 +4,7 @@ from models.database import db
 from models.models import User, ParkingLot, ParkingSpot, Reservation
 from datetime import date
 from cache_utils import cache_get_json, cache_set_json, cache_delete
+from tasks import daily_reminder_job, monthly_report_job
 
 # All admin routes will be prefixed with /api/admin
 admin_bp = Blueprint("admin", __name__, url_prefix="/api/admin")
@@ -735,7 +736,6 @@ def search_parking_spots():
                 }), 200
 
 
-
 # Search users by username or email
 @admin_bp.route("/search/users", methods=["GET"])
 @jwt_required()
@@ -773,3 +773,32 @@ def search_users():
                 "total": len(results),
                 "results": results,
             }),200
+
+
+@admin_bp.route("/test-task", methods=["GET"])
+def run_test_task():
+    from tasks import test_task
+    result = test_task.delay()
+    return jsonify({"message": "Task triggered", "task_id": result.id}), 200
+
+
+@admin_bp.route("/jobs/run-daily-reminders", methods=["POST"])
+@jwt_required()
+def run_daily_reminders_now():
+    is_admin, response = check_admin()
+    if not is_admin:
+        return response
+
+    task = daily_reminder_job.delay()
+    return jsonify({"message": "Daily reminders queued.", "task_id": task.id}), 202
+
+
+@admin_bp.route("/jobs/run-monthly-report", methods=["POST"])
+@jwt_required()
+def run_monthly_report_now():
+    is_admin, response = check_admin()
+    if not is_admin:
+        return response
+
+    task = monthly_report_job.delay()
+    return jsonify({"message": "Monthly report job queued.", "task_id": task.id}), 202
