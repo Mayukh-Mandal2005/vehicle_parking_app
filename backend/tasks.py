@@ -5,12 +5,8 @@ from email.message import EmailMessage
 import smtplib
 
 from celery_app import celery
-from app import create_app
 from models.models import User, Reservation, ParkingSpot, ParkingLot
 from models.database import db
-
-# Create a single Flask app instance that Celery tasks can reuse
-flask_app = create_app()
 
 # -------------------------------------------------------------------
 # Helper: send_email (real SMTP if available, else console MOCK)
@@ -82,7 +78,9 @@ def daily_reminder_job():
     - If not, send a reminder:
         "You haven't booked any parking spot today. Do you need one?"
     """
-
+    from app import create_app
+    flask_app = create_app()
+    
     with flask_app.app_context():
         today = datetime.utcnow().date()
 
@@ -142,7 +140,9 @@ def monthly_report_job():
         * most used parking lot
     - Send a HTML summary email (or MOCK).
     """
-
+    from app import create_app
+    flask_app = create_app()
+    
     with flask_app.app_context():
         now = datetime.utcnow()
         since = now - timedelta(days=30)  # last 30 days
@@ -245,7 +245,9 @@ def export_csv_job(user_id: int):
     - Dump them as CSV under backend/exports/.
     - Send a notification email (MOCK) that export is ready.
     """
-
+    from app import create_app
+    flask_app = create_app()
+    
     with flask_app.app_context():
         user = User.query.get(user_id)
         if not user:
