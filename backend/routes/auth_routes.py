@@ -12,15 +12,19 @@ def register():
     username = data.get('username')
     email = data.get('email')
     password = data.get('password')
+    fullname = data.get('fullname')
+    address = data.get('address')
+    pincode = data.get('pincode')
+    phone = data.get('phone')
     
-    if not username or not email or not password:
-        return jsonify({"message": "Missing username, email, or password"}), 400
+    if not username or not email or not password or not fullname or not address or not pincode or not phone:
+        return jsonify({"message": "Missing details. Please fill all the fields."}), 400
 
     existing_user = User.query.filter((User.username == username) | (User.email == email)).first()
     if existing_user:
         return jsonify({"message": "User with this username or email already exists"}), 409
 
-    new_user = User(role="user", username=username, email=email, password=password)
+    new_user = User(role="user", username=username, email=email, password=password, fullname=fullname, address=address, pincode=pincode, phone=phone)
     db.session.add(new_user)
     db.session.commit()
 

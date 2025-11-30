@@ -132,7 +132,7 @@ def list_parking_lots():
 @jwt_required()
 def edit_parking_lot(lot_id):
     # edit parking lot details - admin only, can change location, address, pincode, price_per_hour
-    # can increase or decrease total_spots safely(if decreasing, must ensure not to go below occupied spots)
+    # can increase or decrease total_spots safely(if decreasing, must ensure not to go below occupied+reserved spots)
 
     is_admin, response = check_admin()
     if not is_admin:
@@ -182,18 +182,17 @@ def edit_parking_lot(lot_id):
         elif new_total_spots < old_total_spots:
             # remove spots safely
             occupied_spots = ParkingSpot.query.filter_by(lot_id=lot.id, status="O").count()
+            reserved_spots = ParkingSpot.query.filter_by(lot_id=lot.id, status="R").count()
+            min_allowed = occupied_spots + reserved_spots
 
-            # can't go below occupied spots
-            if new_total_spots < occupied_spots:
-                return jsonify({"message": f"Cannot reduce total spots below occupied spots ({occupied_spots})"}), 400
+            # can't go below occupied spots + reserved spots
+            if new_total_spots < min_allowed:
+                return jsonify({"message": f"Cannot reduce total spots below occupied + reserved spots ({min_allowed})"}), 400
 
             to_remove = old_total_spots - new_total_spots
 
             # Remove the highest numbered available spots first
             available_spots = ParkingSpot.query.filter_by(lot_id=lot.id, status="A").order_by(ParkingSpot.spot_number.desc()).all()
-
-            if len(available_spots) < to_remove:
-                return jsonify({"message": "Not enough available spots to remove"}), 400
 
             for spot in available_spots:
                 db.session.delete(spot)
@@ -300,36 +299,42 @@ def view_reservations():
         spot = r.parking_spot
         lot = spot.parking_lot if spot else None
 
-        # duration(actual) if both times present
+        # Build reservation data with null safety
+        reservation_data = {
+            "reservation_id": r.id,
+            "user": {
+                "id": user.id if user else None,
+                "username": user.username if user else None,
+                "email": user.email if user else None,
+            } if user else None,
+            "lot": {
+                "id": lot.id if lot else None,
+                "location": lot.location if lot else None,
+            } if lot else None,
+            "spot": {
+                "id": spot.id if spot else None,
+                "spot_number": spot.spot_number if spot else None
+            } if spot else None,
+            "vehicle_type": r.vehicle_type,
+            "start_time": r.start_time.isoformat() if r.start_time else None,
+            "end_time": r.end_time.isoformat() if r.end_time else None,
+            "total_price": r.total_price,
+        }
+
+        # Add duration only if both times present
         if r.start_time and r.end_time:
             seconds = (r.end_time - r.start_time).total_seconds()
             duration_hours = round(seconds / 3600, 2)
             duration_minutes = round(seconds / 60, 2)
+            reservation_data["duration"] = {
+                "hours": duration_hours,
+                "minutes": duration_minutes,
+                "seconds": int(seconds),
+            }
+        else:
+            reservation_data["duration"] = None
 
-            result.append(
-                {
-                    "reservation_id": r.id,
-                    "user": {
-                        "id": user.id,
-                        "username": user.username,
-                        "email": user.email,
-                    },
-                    "lot": {
-                        "id": lot.id,
-                        "location": lot.location,
-                    },
-                    "spot": {"id": spot.id, "spot_number": spot.spot_number},
-                    "vehicle_type": r.vehicle_type,
-                    "start_time": r.start_time.isoformat() if r.start_time else None,
-                    "end_time": r.end_time.isoformat() if r.end_time else None,
-                    "duration": {
-                        "hours": duration_hours,
-                        "minutes": duration_minutes,
-                        "seconds": int(seconds),
-                    },
-                    "total_price": r.total_price,
-                }
-            )
+        result.append(reservation_data)
     return jsonify(result), 200
 
 
@@ -393,54 +398,59 @@ def view_users():
         active_reservation_info = None
         if active_reservation is not None:
             spot = active_reservation.parking_spot
-            lot = spot.parking_lot
-            state = "reserved" if active_reservation.start_time is None else "occupied"
-            
-            active_reservation_info = {
-                "reservation_id": active_reservation.id,
-                "state": state,
-                "lot": {
-                    "id": lot.id,
-                    "location": lot.location,
-                },
-                "spot": {
-                    "id": spot.id,
-                    "spot_number": spot.spot_number
-                },
-                "vehicle_type": active_reservation.vehicle_type,
-                "start_time": active_reservation.start_time.isoformat() if active_reservation.start_time else None
-            }
+            if spot is not None:
+                lot = spot.parking_lot
+                if lot is not None:
+                    state = "reserved" if active_reservation.start_time is None else "occupied"
+                    
+                    active_reservation_info = {
+                        "reservation_id": active_reservation.id,
+                        "state": state,
+                        "lot": {
+                            "id": lot.id,
+                            "location": lot.location,
+                        },
+                        "spot": {
+                            "id": spot.id,
+                            "spot_number": spot.spot_number
+                        },
+                        "vehicle_type": active_reservation.vehicle_type,
+                        "start_time": active_reservation.start_time.isoformat() if active_reservation.start_time else None
+                    }
         
         # last completed reservation details
         last_completed_info = None
         if completed_reservations:
             last_completed = completed_reservations[0]  # already sorted desc by start_time
             spot = last_completed.parking_spot
-            lot = spot.parking_lot
-            
-            last_completed_info = {
-                "reservation_id": last_completed.id,
-                "lot": {
-                    "id": lot.id,
-                    "location": lot.location,
-                },
-                "spot": {
-                    "id": spot.id,
-                    "spot_number": spot.spot_number
-                },
-                "vehicle_type": last_completed.vehicle_type,
-                "start_time": last_completed.start_time.isoformat() if last_completed.start_time else None,
-                "end_time": last_completed.end_time.isoformat() if last_completed.end_time else None,
-                "total_price": last_completed.total_price
-            }
+            if spot is not None:
+                lot = spot.parking_lot
+                if lot is not None:
+                    last_completed_info = {
+                        "reservation_id": last_completed.id,
+                        "lot": {
+                            "id": lot.id,
+                            "location": lot.location,
+                        },
+                        "spot": {
+                            "id": spot.id,
+                            "spot_number": spot.spot_number
+                        },
+                        "vehicle_type": last_completed.vehicle_type,
+                        "start_time": last_completed.start_time.isoformat() if last_completed.start_time else None,
+                        "end_time": last_completed.end_time.isoformat() if last_completed.end_time else None,
+                        "total_price": last_completed.total_price
+                    }
             
         result.append({
-            "user": {
-                "id": u.id,
-                "username": u.username,
-                "email": u.email
-            },
-            "total_reservations": total_reservations,
+            "id": u.id,
+            "username": u.username,
+            "email": u.email,
+            "fullname": u.fullname,
+            "address": u.address,
+            "pincode": u.pincode,
+            "phone": u.phone,
+            "reservation_count": total_reservations,
             "completed_reservations": total_completed,
             "total_amount_spent": total_amount_spent,
             "current_active_reservation": active_reservation_info,
@@ -481,13 +491,13 @@ def parking_analytics():
         # all spots of this lot
         spots = ParkingSpot.query.filter_by(lot_id=lot.id).all()
         total_spots = lot.total_spots
-        avaiable_spots = 0
+        available_spots = 0
         reserved_spots = 0
         occupied_spots = 0
         
         for s in spots:
             if s.status == "A":
-                avaiable_spots += 1
+                available_spots += 1
             elif s.status == "R":
                 reserved_spots += 1
             elif s.status == "O":
@@ -518,7 +528,7 @@ def parking_analytics():
                 "location": lot.location,
             },
             "total_spots": total_spots,
-            "available_spots": avaiable_spots,
+            "available_spots": available_spots,
             "reserved_spots": reserved_spots,
             "occupied_spots": occupied_spots,
             "utilization_percent": utilization_percent,
@@ -595,37 +605,36 @@ def revenue_analytics():
             "average_ticket_value": avg_ticket_price,
             "completed_reservations": len(completed_reservations)
         })
+    
+    # overall summary - moved outside the loop
+    overall_total_revenue = 0.0
+    overall_revenue_today = 0.0
+    overall_hours = 0.0
+    overall_tickets = 0
+    
+    for lot_summary in per_lot_results:
+        overall_total_revenue += lot_summary["total_revenue"]
+        overall_revenue_today += lot_summary["revenue_today"]
+        overall_hours += lot_summary["total_hours_parked"]
+        overall_tickets += lot_summary["completed_reservations"]
         
+    if overall_tickets > 0:
+        overall_avg_ticket = round(overall_total_revenue / overall_tickets, 2)
+    else:
+        overall_avg_ticket = 0.0
         
-        # overall summary
-        overall_total_revenue = 0.0
-        overall_revenue_today = 0.0
-        overall_hours = 0.0
-        overall_tickets = 0
-        
-        for lot_summary in per_lot_results:
-            overall_total_revenue += lot_summary["total_revenue"]
-            overall_revenue_today += lot_summary["revenue_today"]
-            overall_hours += lot_summary["total_hours_parked"]
-            overall_tickets += lot_summary["completed_reservations"]
-            
-        if overall_tickets > 0:
-            overall_avg_ticket = round(overall_total_revenue / overall_tickets, 2)
-        else:
-            overall_avg_ticket = 0.0
-            
-        overall = {
-            "total_revenue": round(overall_total_revenue, 2),
-            "revenue_today": round(overall_revenue_today, 2),
-            "total_hours_parked": round(overall_hours, 2),
-            "average_ticket_value": overall_avg_ticket,
-            "total_completed_reservations": overall_tickets
-        }
-        
-        return jsonify({
-            "per_lot": per_lot_results,
-            "overall": overall
-        }), 200
+    overall = {
+        "total_revenue": round(overall_total_revenue, 2),
+        "revenue_today": round(overall_revenue_today, 2),
+        "total_hours_parked": round(overall_hours, 2),
+        "average_ticket_value": overall_avg_ticket,
+        "total_completed_reservations": overall_tickets
+    }
+    
+    return jsonify({
+        "per_lot": per_lot_results,
+        "overall": overall
+    }), 200
 
 
 # Search parking lots by location or pincode
@@ -675,7 +684,7 @@ def search_parking_lots():
 
 
 # Search parking spots by status/lot
-@admin_bp.route("search/spots", methods=["GET"])
+@admin_bp.route("/search/spots", methods=["GET"])
 @jwt_required()
 def search_parking_spots():
     is_admin, response = check_admin()

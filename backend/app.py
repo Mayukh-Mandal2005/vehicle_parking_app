@@ -19,7 +19,7 @@ def create_app():
     
     db.init_app(app)
 
-    @app.route('/testing')
+    @app.route('/api/testing')
     def testing():
         return {"status": "ok"}, 200
 
@@ -36,7 +36,7 @@ def admin_setup():
 
         admin = User.query.filter_by(username='admin').first()
         if not admin:
-            admin = User(role='admin', username='admin',email ='admin@user.com', password='admin@123')
+            admin = User(role='admin', username='admin',email ='admin@user.com', password='admin@123', fullname='Admin User', address='Admin Address', pincode='123456', phone='9876543210')
             db.session.add(admin)
             db.session.commit()
             print("Admin user created with username: 'admin' and password: 'admin@123'")

@@ -9,7 +9,10 @@ class User(db.Model):
     username = db.Column(db.String(100), unique=True, nullable=False)
     email = db.Column(db.String(100), unique=True, nullable=False)
     password = db.Column(db.String(100), nullable=False)
-
+    fullname = db.Column(db.String(200), nullable=False)
+    address = db.Column(db.String(300), nullable=False)
+    pincode = db.Column(db.String(10), nullable=False)
+    phone = db.Column(db.String(15), nullable=False)
 
 class ParkingLot(db.Model):
     __tablename__ = 'parking_lots'

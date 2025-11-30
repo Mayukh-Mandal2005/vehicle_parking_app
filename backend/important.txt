@@ -9,6 +9,16 @@
 }
 
 {
+  "username" :"user1",
+  "email" : "user@user.com",
+  "password" : "1234",
+  "fullname" : "Ram",
+  "address" : "New Delhi",
+  "pincode" : "110001",
+  "phone" : "8887776665"
+}
+
+{
   "vehicle_type": "car"
 }
 

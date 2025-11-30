@@ -72,7 +72,7 @@ def daily_reminder_job():
     """
     Runs daily via Celery beat.
 
-    Simple logic (enough for project):
+    Simple logic:
 
     - For each user, check if they have any reservation whose start_time is today.
     - If not, send a reminder:
@@ -80,10 +80,12 @@ def daily_reminder_job():
     """
     from app import create_app
     flask_app = create_app()
-    
-    with flask_app.app_context():
-        today = datetime.utcnow().date()
 
+    with flask_app.app_context():
+        # today = datetime.utcnow().date()
+        now = celery.now()  # timezone-aware, uses celery.conf.timezone
+        today = now.date()
+        
         users = User.query.all()
         sent_count = 0
 
@@ -144,7 +146,7 @@ def monthly_report_job():
     flask_app = create_app()
     
     with flask_app.app_context():
-        now = datetime.utcnow()
+        now = celery.now()
         since = now - timedelta(days=30)  # last 30 days
 
         users = User.query.all()

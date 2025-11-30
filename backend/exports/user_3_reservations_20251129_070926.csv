@@ -1,3 +1,0 @@
-reservation_id,lot_location,spot_number,vehicle_type,start_time,end_time,total_price
-2,Test Lot,1,4-wheeler,2025-11-27 17:19:49.849185,2025-11-27 17:20:13.956208,0.17
-3,Test Lot,1,4-wheeler,2025-11-27 17:30:50.984635,2025-11-27 17:30:55.332380,25.0
