@@ -1,0 +1,348 @@
+openapi: 3.0.3
+info:
+  title: Vehicle Parking System API
+  version: 1.0.0
+  description: API documentation for Vehicle Parking Application
+
+servers:
+  - url: http://localhost:5000
+
+paths:
+
+  ####################
+  # AUTH ROUTES
+  ####################
+
+  /api/auth/register:
+    post:
+      tags: [Auth]
+      summary: Register new user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, email, password, fullname, address, pincode, phone]
+              properties:
+                username: { type: string }
+                email: { type: string }
+                password: { type: string }
+                fullname: { type: string }
+                address: { type: string }
+                pincode: { type: string }
+                phone: { type: string }
+      responses:
+        201:
+          description: User registered
+        400:
+          description: Missing fields
+        409:
+          description: User exists
+
+  /api/auth/login:
+    post:
+      tags: [Auth]
+      summary: Login and get JWT token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: { type: string }
+                password: { type: string }
+      responses:
+        200:
+          description: Login success
+        401:
+          description: Invalid credentials
+
+  /api/auth/whoami:
+    get:
+      security: [ { BearerAuth: [] } ]
+      tags: [Auth]
+      summary: Get logged-in user identity
+      responses:
+        200:
+          description: User details
+
+  /api/auth/admin-check:
+    get:
+      security: [ { BearerAuth: [] } ]
+      tags: [Auth]
+      summary: Check if logged-in user is admin
+      responses:
+        200: { description: User is admin }
+        403: { description: Forbidden }
+
+
+  ####################
+  # USER ROUTES
+  ####################
+
+  /api/user/lots:
+    get:
+      security: [ { BearerAuth: [] } ]
+      tags: [User]
+      summary: List all parking lots for users
+      responses:
+        200:
+          description: List of parking lots
+
+  /api/user/lots/{lot_id}/reserve:
+    post:
+      security: [ { BearerAuth: [] } ]
+      tags: [User]
+      summary: Reserve first available spot in the lot
+      parameters:
+        - name: lot_id
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                vehicle_type: { type: string }
+      responses:
+        201: { description: Reservation created }
+        400: { description: No spots available }
+
+  /api/user/reservations/{reservation_id}/occupy:
+    post:
+      security: [ { BearerAuth: [] } ]
+      tags: [User]
+      summary: Occupy reserved parking spot
+      parameters:
+        - name: reservation_id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        200: { description: Reservation occupied }
+
+  /api/user/reservations/{reservation_id}/release:
+    post:
+      security: [ { BearerAuth: [] } ]
+      tags: [User]
+      summary: Release occupied parking spot
+      parameters:
+        - name: reservation_id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        200: { description: Reservation completed }
+
+  /api/user/reservations/active:
+    get:
+      security: [ { BearerAuth: [] } ]
+      tags: [User]
+      summary: Get user's active reservations
+      responses:
+        200: { description: Active reservations }
+
+  /api/user/reservations/history:
+    get:
+      security: [ { BearerAuth: [] } ]
+      tags: [User]
+      summary: Get reservation history
+      responses:
+        200: { description: Reservation history }
+
+  /api/user/analytics/summary:
+    get:
+      security: [ { BearerAuth: [] } ]
+      tags: [User]
+      summary: User analytics summary
+      responses:
+        200: { description: User analytics }
+
+  /api/user/reservations/{reservation_id}/cancel:
+    post:
+      security: [ { BearerAuth: [] } ]
+      tags: [User]
+      summary: Cancel a reserved spot
+      parameters:
+        - name: reservation_id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        200: { description: Cancelled }
+
+  /api/user/reservations/export:
+    post:
+      security: [ { BearerAuth: [] } ]
+      tags: [User]
+      summary: Trigger CSV export job
+      responses:
+        202: { description: Export triggered }
+
+
+  ####################
+  # ADMIN ROUTES
+  ####################
+
+  /api/admin/lots:
+    post:
+      security: [ { BearerAuth: [] } ]
+      tags: [Admin]
+      summary: Create new parking lot
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [location, address, pincode, price_per_hour, total_spots]
+              properties:
+                location: { type: string }
+                address: { type: string }
+                pincode: { type: string }
+                price_per_hour: { type: number }
+                total_spots: { type: integer }
+      responses:
+        201: { description: Lot created }
+
+    get:
+      security: [ { BearerAuth: [] } ]
+      tags: [Admin]
+      summary: List all parking lots (admin view)
+      responses:
+        200: { description: Lots list }
+
+  /api/admin/lots/{lot_id}:
+    put:
+      security: [ { BearerAuth: [] } ]
+      tags: [Admin]
+      summary: Edit parking lot
+      parameters:
+        - name: lot_id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        200: { description: Lot updated }
+
+    delete:
+      security: [ { BearerAuth: [] } ]
+      tags: [Admin]
+      summary: Delete parking lot
+      parameters:
+        - name: lot_id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        200: { description: Lot deleted }
+
+  /api/admin/lots/{lot_id}/spots:
+    get:
+      security: [ { BearerAuth: [] } ]
+      tags: [Admin]
+      summary: List all spots of a lot
+      parameters:
+        - name: lot_id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        200: { description: Spots list }
+
+  /api/admin/reservations:
+    get:
+      security: [ { BearerAuth: [] } ]
+      tags: [Admin]
+      summary: View all reservations
+      responses:
+        200: { description: All reservations }
+
+  /api/admin/users:
+    get:
+      security: [ { BearerAuth: [] } ]
+      tags: [Admin]
+      summary: View all users
+      responses:
+        200: { description: Users list }
+
+  /api/admin/analytics/parking:
+    get:
+      security: [ { BearerAuth: [] } ]
+      tags: [Admin]
+      summary: Parking analytics per lot
+      responses:
+        200: { description: Analytics }
+
+  /api/admin/analytics/revenue:
+    get:
+      security: [ { BearerAuth: [] } ]
+      tags: [Admin]
+      summary: Revenue analytics
+      responses:
+        200: { description: Revenue report }
+
+  /api/admin/search/lots:
+    get:
+      security: [ { BearerAuth: [] } ]
+      tags: [Admin]
+      summary: Search parking lots
+      parameters:
+        - name: location
+          in: query
+          schema: { type: string }
+        - name: pincode
+          in: query
+          schema: { type: string }
+      responses:
+        200: { description: Search results }
+
+  /api/admin/search/spots:
+    get:
+      security: [ { BearerAuth: [] } ]
+      tags: [Admin]
+      summary: Search spots
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string }
+        - name: lot_id
+          in: query
+          schema: { type: integer }
+      responses:
+        200: { description: Results }
+
+  /api/admin/search/users:
+    get:
+      security: [ { BearerAuth: [] } ]
+      tags: [Admin]
+      summary: Search users
+      parameters:
+        - name: username
+          in: query
+          schema: { type: string }
+        - name: email
+          in: query
+          schema: { type: string }
+      responses:
+        200: { description: Results }
+
+  /api/admin/jobs/run-daily-reminders:
+    post:
+      security: [ { BearerAuth: [] } ]
+      tags: [Admin]
+      summary: Trigger daily reminder job
+      responses:
+        202: { description: Job queued }
+
+  /api/admin/jobs/run-monthly-report:
+    post:
+      security: [ { BearerAuth: [] } ]
+      tags: [Admin]
+      summary: Trigger monthly report job
+      responses:
+        202: { description: Job queued }
