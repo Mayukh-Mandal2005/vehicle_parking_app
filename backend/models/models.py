@@ -33,7 +33,7 @@ class ParkingSpot(db.Model):
     spot_number = db.Column(db.Integer, nullable=False)
     status = db.Column(db.String(1), default="A", nullable=False)   # A - Available, O - Occupied, R - Reserved
     
-    parking_lot = db.relationship('ParkingLot', backref=db.backref('spots', lazy=True))     # one to many relationship
+    parking_lot = db.relationship('ParkingLot', backref=db.backref('spots', lazy=True, cascade='all, delete'))     # one to many relationship
 
 
 class Reservation(db.Model):
@@ -50,4 +50,4 @@ class Reservation(db.Model):
     total_price = db.Column(db.Float, nullable=True)   # calculated based on duration and price_per_hour
     
     user = db.relationship('User', backref=db.backref('reservations', lazy=True))
-    parking_spot = db.relationship('ParkingSpot', backref=db.backref('reservations', lazy=True))
+    parking_spot = db.relationship('ParkingSpot', backref=db.backref('reservations', lazy=True, cascade='all, delete'))

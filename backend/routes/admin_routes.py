@@ -194,7 +194,7 @@ def edit_parking_lot(lot_id):
             # Remove the highest numbered available spots first
             available_spots = ParkingSpot.query.filter_by(lot_id=lot.id, status="A").order_by(ParkingSpot.spot_number.desc()).all()
 
-            for spot in available_spots:
+            for spot in available_spots[:to_remove]:
                 db.session.delete(spot)
 
         lot.total_spots = new_total_spots
