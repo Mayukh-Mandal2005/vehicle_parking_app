@@ -123,7 +123,7 @@ def list_parking_lots():
         })
 
     # 3) Store in cache for future requests
-    cache_set_json(CACHE_KEY, lot_list, expire_seconds=120)  # cache
+    cache_set_json(CACHE_KEY, lot_list, expire_seconds=60)  # cache for 1 minute
     return jsonify(lot_list), 200
 
 
@@ -233,8 +233,7 @@ def delete_parking_lot(lot_id):
     if occupied_spots != 0:
         return jsonify({"message": "Cannot delete parking lot with occupied spots"}), 400
 
-    # Delete all spots first
-    ParkingSpot.query.filter_by(lot_id=lot.id).delete()
+    # Just delete the lot - cascade will handle spots and reservations
     db.session.delete(lot)
     db.session.commit()
     cache_delete("user:lots:list")
@@ -320,6 +319,18 @@ def view_reservations():
             "end_time": r.end_time.isoformat() if r.end_time else None,
             "total_price": r.total_price,
         }
+
+        # Determine status based on start_time and end_time
+        if r.start_time is None and r.end_time is None:
+            status = "Reserved"
+        elif r.start_time is None and r.end_time is not None:
+            status = "Cancelled"
+        elif r.start_time is not None and r.end_time is None:
+            status = "Active"
+        else:  # both not None
+            status = "Completed"
+        
+        reservation_data["status"] = status
 
         # Add duration only if both times present
         if r.start_time and r.end_time:
@@ -458,7 +469,7 @@ def view_users():
         })
         
     # 3) Store in cache for future requests
-    cache_set_json(CACHE_KEY, result, expire_seconds=120)  # cache for 2 minutes
+    cache_set_json(CACHE_KEY, result, expire_seconds=60)  # cache for 1 minute
     return jsonify(result), 200
 
 

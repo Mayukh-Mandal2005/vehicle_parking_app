@@ -59,7 +59,7 @@ def view_parking_lots():
         result.append(lot_info)
 
     # 3) Store in cache for future requests
-    cache_set_json(CACHE_KEY, result, expire_seconds=120)  # cache for 2 minutes
+    cache_set_json(CACHE_KEY, result, expire_seconds=60)  # cache for 1 minute
 
     return jsonify(result), 200
 
@@ -347,7 +347,11 @@ def get_reservation_history():
     result = []
     for r in reservations:
         spot = r.parking_spot
+        if spot is None:
+            continue  # Skip reservations with deleted spots
         lot = spot.parking_lot
+        if lot is None:
+            continue  # Skip if lot was deleted
         
         duration_hours = None
         if r.start_time and r.end_time:
@@ -377,7 +381,7 @@ def get_reservation_history():
         result.append(res_info)
     
     #3) Store in cache for future requests
-    cache_set_json(CACHE_KEY, result, expire_seconds=120)  # cache for 2 minutes
+    cache_set_json(CACHE_KEY, result, expire_seconds=60)  # cache for 1 minute
     return jsonify(result), 200    
 
 
@@ -429,7 +433,11 @@ def user_analytics_summary():
             total_hours_parked += seconds / 3600.0
         
         spot = r.parking_spot
+        if spot is None:
+            continue  # Skip reservations with deleted spots
         lot = spot.parking_lot
+        if lot is None:
+            continue  # Skip if lot was deleted
         lot_id = lot.id
         
         if lot_id in lot_freq:

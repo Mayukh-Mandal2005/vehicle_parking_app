@@ -19,7 +19,7 @@
           <thead>
             <tr style="text-align:left">
               <th style="padding:8px">Spot ID</th>
-              <th style="padding:8px">Spot #</th>
+              <th style="padding:8px">Spot Number</th>
               <th style="padding:8px">Status</th>
             </tr>
           </thead>

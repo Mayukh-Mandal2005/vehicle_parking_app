@@ -154,9 +154,11 @@
                     <td>{{ r.duration ? `${r.duration.hours}h ${r.duration.minutes}m` : '-' }}</td>
                     <td>{{ r.total_price ? `₹${r.total_price}` : '-' }}</td>
                     <td>
-                      <span v-if="!r.start_time" class="badge bg-warning">Reserved</span>
-                      <span v-else-if="!r.end_time" class="badge bg-primary">Active</span>
-                      <span v-else class="badge bg-success">Completed</span>
+                      <span v-if="r.status === 'Reserved'" class="badge bg-warning">Reserved</span>
+                      <span v-else-if="r.status === 'Cancelled'" class="badge bg-secondary">Cancelled</span>
+                      <span v-else-if="r.status === 'Active'" class="badge bg-primary">Active</span>
+                      <span v-else-if="r.status === 'Completed'" class="badge bg-success">Completed</span>
+                      <span v-else class="badge bg-secondary">{{ r.status }}</span>
                     </td>
                   </tr>
                 </tbody>
@@ -364,7 +366,7 @@ export default {
 
     openEdit(lot){ this.editForm={ id:lot.id, location:lot.location||'', address:lot.address||'', pincode:lot.pincode||'', price_per_hour:lot.price_per_hour||0, total_spots:lot.total_spots||0 }; this.editError=''; this.showEdit=true }, closeEdit(){ if(!this.editing) this.showEdit=false },
 
-    async submitEdit(){ this.editError=''; const f=this.editForm; if(f.location===''||f.address===''||f.pincode===''||f.price_per_hour===null||f.total_spots===null){ this.editError='All fields required.'; return } if(Number(f.total_spots)<=0){ this.editError='Total spots must be > 0.'; return } this.editing=true; try{ await api.put(`/admin/lots/${f.id}`, { location:f.location, address:f.address, pincode:f.pincode, price_per_hour:f.price_per_hour, total_spots:f.total_spots }); }catch(e){ try{ await api.post(`/admin/lots/edit/${f.id}`, { location:f.location, address:f.address, pincode:f.pincode, price_per_hour:f.price_per_hour, total_spots:f.total_spots }); }catch(er){ this.editError=er.response?.data?.message||er.message||'Save failed'; this.editing=false; return } } this.showEdit=false; this.editing=false; await this.loadLots(); alert('Lot updated.') },
+    async submitEdit(){ this.editError=''; const f=this.editForm; if(f.location===''||f.address===''||f.pincode===''||f.price_per_hour===null||f.total_spots===null){ this.editError='All fields required.'; return } if(Number(f.total_spots)<=0){ this.editError='Total spots must be > 0.'; return } this.editing=true; try{ await api.put(`/admin/lots/${f.id}`, { location:f.location, address:f.address, pincode:f.pincode, price_per_hour:f.price_per_hour, total_spots:f.total_spots }); this.showEdit=false; this.editing=false; await this.loadLots(); alert('Lot updated.') }catch(e){ this.editError=e.response?.data?.message||e.message||'Save failed'; this.editing=false; } },
 
     async confirmDeleteLot(lot){ if(!confirm(`Delete lot "${lot.location}"? Only if ALL spots are available.`)) return; try{ const r=await api.get(`/admin/lots/${lot.id}/spots`); const spots=Array.isArray(r.data.spots)?r.data.spots:[]; if(spots.some(s=>s.status==='O'||s.status==='R')){ alert('Cannot delete: some spots Reserved/Occupied.'); return } }catch(e){ alert('Could not verify spots. Aborting.'); return } try{ await api.delete(`/admin/lots/${lot.id}`) }catch(e){ try{ await api.post(`/admin/lots/delete/${lot.id}`) }catch(er){ alert('Delete failed'); return } } alert('Lot deleted.'); await this.loadLots(); },
 

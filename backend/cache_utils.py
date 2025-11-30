@@ -10,7 +10,7 @@ def cache_get_json(key: str):
         return None
     return json.loads(raw)
 
-def cache_set_json(key: str, value, expire_seconds: int = 120):
+def cache_set_json(key: str, value, expire_seconds: int = 60):
     '''Store python object as JSON in Redis with expiration time'''
     redis_client.setex(key, expire_seconds, json.dumps(value))
     
