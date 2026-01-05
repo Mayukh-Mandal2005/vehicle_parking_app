@@ -422,7 +422,7 @@ def user_analytics_summary():
     total_hours_parked = 0.0
     
     # lot frequency map for favourite lot
-    lot_freq = {}
+    lot_freq = {}   # lot_id -> {count, location}
     
     for r in completed:
         if r.total_price is not None:
